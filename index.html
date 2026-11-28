@@ -1,0 +1,392 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>chepiemove — Standard Chess &amp; Game Review</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body data-theme="green">
+    <div class="app-shell">
+      <header class="topbar" id="topbar">
+        <a class="brand" href="#" aria-label="ChepieMove home">
+          <span class="brand-badge" id="brandIcon" aria-hidden="true"></span>
+          <span class="brand-name">chepie<span>move</span></span>
+        </a>
+
+        <div class="mode-switch" role="tablist" aria-label="App mode">
+          <button class="mode-tab active" id="modePlayBtn" role="tab" aria-selected="true" data-mode="play">Play Chess</button>
+          <button class="mode-tab" id="modeReviewBtn" role="tab" aria-selected="false" data-mode="review">Review Your Match</button>
+        </div>
+
+        <div class="topbar-actions">
+          <button class="pill-btn" id="timeControlBtn" title="Configure chess clocks">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 1.5"/><path d="M9 2h6"/><path d="M12 2v3"/></svg>
+            <span id="timeControlLabel">10 + 0</span>
+          </button>
+          <button class="icon-btn" id="themeBtn" aria-label="Board theme" title="Board theme">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="8" rx="1" fill="currentColor" fill-opacity="0.3"/><rect x="3" y="13" width="8" height="8" rx="1" fill="currentColor" fill-opacity="0.3"/><rect x="13" y="13" width="8" height="8" rx="1"/></svg>
+          </button>
+          <button class="icon-btn" id="soundBtn" aria-label="Toggle sound" title="Sound on">
+            <svg id="soundIconOn" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+            <svg id="soundIconOff" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" hidden><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <main class="arena" id="arena" data-mode="play">
+        <!-- Center Board Column -->
+        <section class="board-column" aria-label="Chess board">
+          <!-- Mobile Inline Move Ribbon (visible on mobile without scrolling) -->
+          <div class="mobile-move-ribbon" id="mobileMoveRibbon" aria-label="Recent moves">
+            <span class="ribbon-empty">Make a move to start the match</span>
+          </div>
+
+          <!-- Top Player Bar -->
+          <div class="player-bar" id="topPlayerBar" data-color="b">
+            <div class="player-meta">
+              <div class="player-avatar black-avatar" id="topAvatar"></div>
+              <div class="player-info">
+                <div class="player-title-row">
+                  <span class="player-name" id="topPlayerName">Black</span>
+                  <span class="turn-badge" id="topTurnBadge" hidden>To Move</span>
+                </div>
+                <div class="captured-row" id="topCaptured"></div>
+              </div>
+            </div>
+            <div class="clock-box" id="topClock" aria-label="Top player clock">10:00</div>
+          </div>
+
+          <!-- Board Wrapper (includes Vertical Evaluation Bar in Review Mode) -->
+          <div class="board-eval-row">
+            <div class="eval-bar" id="evalBar" hidden aria-label="Engine evaluation bar">
+              <div class="eval-fill-white" id="evalFillWhite" style="height: 50%"></div>
+              <span class="eval-score-top" id="evalScoreTop"></span>
+              <span class="eval-score-bottom" id="evalScoreBottom">0.0</span>
+            </div>
+
+            <div class="board-stage">
+              <div class="board" id="board" role="grid" aria-label="8 by 8 chess board"></div>
+
+              <!-- Best-Move Arrow Overlay (Review Mode) -->
+              <svg class="board-arrow-layer" id="boardArrowLayer" viewBox="0 0 800 800" aria-hidden="true"></svg>
+
+              <!-- Promotion Picker Overlay -->
+              <div class="promotion-backdrop" id="promotionModal" hidden>
+                <div class="promotion-dialog" role="dialog" aria-label="Choose promotion piece">
+                  <p class="promotion-title">Promote Pawn</p>
+                  <div class="promotion-choices" id="promotionChoices"></div>
+                  <button class="promotion-cancel" id="promotionCancelBtn">Cancel</button>
+                </div>
+              </div>
+
+              <!-- Game Over Overlay with Chess.com-style PGN Export -->
+              <div class="gameover-backdrop" id="gameOverModal" hidden>
+                <div class="gameover-card" role="dialog" aria-label="Game over">
+                  <div class="gameover-score" id="gameOverScore">1 – 0</div>
+                  <h2 class="gameover-title" id="gameOverTitle">White Wins</h2>
+                  <p class="gameover-reason" id="gameOverReason">by Checkmate</p>
+
+                  <div class="pgn-export-box" id="gameOverPgnBox">
+                    <div class="pgn-export-head">
+                      <span>Match PGN</span>
+                      <button class="pgn-copy-btn" id="copyPgnBtn">Copy PGN</button>
+                    </div>
+                    <textarea class="pgn-readonly" id="gameOverPgnText" readonly rows="3" aria-label="Match PGN"></textarea>
+                  </div>
+
+                  <div class="gameover-actions">
+                    <button class="btn-primary" id="reviewThisGameBtn">Review Match</button>
+                    <button class="btn-secondary" id="rematchBtn">New Match</button>
+                    <button class="btn-secondary" id="gameOverExitFocusBtn" hidden>Exit Focus</button>
+                    <button class="btn-secondary" id="reviewBoardBtn">Close</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Bottom Player Bar -->
+          <div class="player-bar" id="bottomPlayerBar" data-color="w">
+            <div class="player-meta">
+              <div class="player-avatar white-avatar" id="bottomAvatar"></div>
+              <div class="player-info">
+                <div class="player-title-row">
+                  <span class="player-name" id="bottomPlayerName">White</span>
+                  <span class="turn-badge" id="bottomTurnBadge">To Move</span>
+                </div>
+                <div class="captured-row" id="bottomCaptured"></div>
+              </div>
+            </div>
+            <div class="clock-box active" id="bottomClock" aria-label="Bottom player clock">10:00</div>
+          </div>
+
+          <!-- Play Mode: Direct Below-Board Match Bar (Draw, Resign & Prominent Focus Mode Label) -->
+          <div class="below-board-bar" id="belowBoardBar">
+            <button class="board-action-btn draw-btn" id="boardDrawBtn" title="Offer a Draw to opponent">
+              <span class="btn-symbol">½</span>
+              <span id="boardDrawLabel">Draw</span>
+            </button>
+            <button class="board-action-btn resign-btn" id="boardResignBtn" title="Resign match &amp; reset board">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>
+              <span>Resign</span>
+            </button>
+            <button class="board-action-btn focus-label-btn" id="focusModeBtn" title="Toggle Focus Mode">
+              <svg id="focusEnterIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+              <svg id="focusExitIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" hidden><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+              <span id="focusModeBtnLabel">Focus Mode</span>
+            </button>
+          </div>
+
+          <!-- Incoming Draw Request Banner -->
+          <div class="draw-offer-banner" id="drawOfferBanner" role="alert" hidden>
+            <div class="draw-offer-text">
+              <span class="draw-offer-badge">½</span>
+              <div>
+                <strong id="drawOfferTitle">White offers a draw</strong>
+                <span id="drawOfferSubtitle">Black, do you accept?</span>
+              </div>
+            </div>
+            <div class="draw-offer-actions">
+              <button class="draw-accept-btn" id="acceptDrawBtn">✓ Accept</button>
+              <button class="draw-decline-btn" id="declineDrawBtn">✕ Decline</button>
+            </div>
+          </div>
+
+          <!-- Review Mode: Playback Navigation Bar below board -->
+          <div class="review-nav-bar" id="reviewNavBar" hidden>
+            <button class="board-action-btn" id="revStartBtn" title="Start position">⏮</button>
+            <button class="board-action-btn" id="revPrevBtn" title="Previous move (Left Arrow)">◀</button>
+            <button class="board-action-btn" id="revNextBtn" title="Next move (Right Arrow)">▶</button>
+            <button class="board-action-btn" id="revEndBtn" title="Final move">⏭</button>
+            <button class="board-action-btn" id="revFlipBtn" title="Flip board (F)">⇄ Flip</button>
+          </div>
+        </section>
+
+        <!-- Play Mode Right Sidebar -->
+        <aside class="panel game-panel" id="gamePanel">
+          <div class="status-banner" id="statusBanner">
+            <span class="status-dot" id="statusDot"></span>
+            <div class="status-copy">
+              <strong id="statusHeadline">White to move</strong>
+              <span id="statusDetail">Make a move to start match &amp; Focus Mode</span>
+            </div>
+          </div>
+
+          <div class="moves-section">
+            <div class="moves-header">
+              <span>Move History</span>
+              <span class="moves-count" id="movesCount">0 moves</span>
+            </div>
+            <div class="moves-list" id="movesList">
+              <div class="moves-empty">Make your first move to begin the match.</div>
+            </div>
+          </div>
+
+          <div class="sidebar-quick-actions">
+            <button class="ctrl-btn" id="flipBtn" title="Flip board orientation (F)">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 16V4m0 0L3 8m4-4 4 4"/><path d="M17 8v12m0 0 4-4m-4 4-4-4"/></svg>
+              <span>Flip</span>
+            </button>
+            <button class="ctrl-btn" id="undoBtn" title="Undo last move (Z)">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>
+              <span>Undo</span>
+            </button>
+            <button class="ctrl-btn" id="pauseClockBtn" title="Pause or resume clock (Space)">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+              <span id="pauseClockLabel">Pause</span>
+            </button>
+            <button class="ctrl-btn" id="newGameBtn" title="Start a fresh standard game">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+              <span>New Game</span>
+            </button>
+          </div>
+
+          <div class="sidebar-match-actions">
+            <button class="ctrl-btn draw-ctrl" id="drawBtn" title="Offer draw to opponent">
+              <span>½</span>
+              <span>Offer Draw</span>
+            </button>
+            <button class="ctrl-btn danger" id="resignBtn" title="Resign current game">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>
+              <span>Resign</span>
+            </button>
+          </div>
+
+          <button class="ctrl-btn pgn-sidebar-btn" id="sidebarCopyPgnBtn" hidden>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            <span>Copy Last Match PGN</span>
+          </button>
+
+          <div class="focus-lock-note" id="focusLockNote" hidden>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            <span>Focus Mode active during match. Resign or finish to exit.</span>
+          </div>
+        </aside>
+
+        <!-- Review Your Match Right Sidebar (Chess.com-style Game Review powered by Stockfish) -->
+        <aside class="panel review-panel" id="reviewPanel" hidden>
+          <!-- Input View -->
+          <div class="review-input-view" id="reviewInputView">
+            <div class="review-header">
+              <div>
+                <p class="panel-eyebrow">Game Review</p>
+                <h2 class="review-title">Review Your Match</h2>
+              </div>
+              <span class="engine-pill">Stockfish</span>
+            </div>
+            <p class="review-intro">Paste any Chess.com, Lichess, or ChepieMove PGN below. Stockfish evaluates every move and classifies it into Brilliant, Great, Best, Excellent, Good, Book, Inaccuracy, Mistake, or Blunder.</p>
+
+            <textarea class="pgn-textarea" id="pgnInput" rows="8" placeholder='[Event "Live Chess"]&#10;[White "Player 1"]&#10;[Black "Player 2"]&#10;&#10;1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 ...'></textarea>
+
+            <div class="review-quick-row">
+              <button class="btn-secondary" id="loadLastMatchBtn" hidden>Load Last Match</button>
+              <button class="btn-secondary" id="loadSamplePgnBtn">Load Sample Game</button>
+            </div>
+
+            <button class="btn-primary review-start-btn" id="analyzePgnBtn">Analyze with Stockfish</button>
+
+            <div class="review-progress-box" id="reviewProgressBox" hidden>
+              <div class="progress-head">
+                <span id="reviewProgressText">Connecting to Stockfish…</span>
+                <span id="reviewProgressPct">0%</span>
+              </div>
+              <div class="progress-track">
+                <div class="progress-fill" id="reviewProgressFill" style="width: 0%"></div>
+              </div>
+              <button class="btn-secondary progress-cancel-btn" id="cancelReviewBtn">Cancel Analysis</button>
+            </div>
+          </div>
+
+          <!-- Report View (Shown after Stockfish finishes analyzing) -->
+          <div class="review-report-view" id="reviewReportView" hidden>
+            <div class="report-top-row">
+              <div>
+                <span class="engine-pill" id="reportEngineBadge">Stockfish 10</span>
+                <p class="opening-label" id="reportOpening">Italian Game</p>
+              </div>
+              <button class="ctrl-btn small-btn" id="newReviewBtn">New PGN</button>
+            </div>
+
+            <!-- White vs Black Accuracy -->
+            <div class="accuracy-grid">
+              <div class="acc-card white-acc">
+                <span>White Accuracy</span>
+                <strong id="whiteAccVal">92.4%</strong>
+              </div>
+              <div class="acc-card black-acc">
+                <span>Black Accuracy</span>
+                <strong id="blackAccVal">84.1%</strong>
+              </div>
+            </div>
+
+            <!-- Live Move Coach Card -->
+            <div class="coach-card" id="coachCard">
+              <div class="coach-badge" id="coachBadge">★</div>
+              <div class="coach-body">
+                <div class="coach-title-row">
+                  <strong id="coachMoveTitle">Start Position</strong>
+                  <span class="coach-eval" id="coachEval">+0.2</span>
+                </div>
+                <p class="coach-text" id="coachText">Use ▶ or click any move below to step through the Stockfish review.</p>
+              </div>
+            </div>
+
+            <!-- Report Sub-Tabs: Summary Counts vs Move-by-Move List -->
+            <div class="report-tabs">
+              <button class="report-tab active" id="tabMovesBtn">Moves</button>
+              <button class="report-tab" id="tabSummaryBtn">Breakdown</button>
+            </div>
+
+            <!-- Color-coded Move List -->
+            <div class="review-moves-wrap" id="reviewMovesWrap">
+              <div class="review-moves-list" id="reviewMovesList"></div>
+            </div>
+
+            <!-- Category Breakdown Table (Chess.com style) -->
+            <div class="review-summary-wrap" id="reviewSummaryWrap" hidden>
+              <div class="summary-table" id="summaryTable"></div>
+            </div>
+          </div>
+        </aside>
+      </main>
+    </div>
+
+    <!-- Theme Popover -->
+    <div class="popover" id="themePopover" hidden>
+      <p class="popover-title">Board Theme</p>
+      <button class="theme-option active" data-theme="green"><i class="swatch swatch-green"></i><span>Tournament Green</span></button>
+      <button class="theme-option" data-theme="wood"><i class="swatch swatch-wood"></i><span>Lichess Wood</span></button>
+      <button class="theme-option" data-theme="slate"><i class="swatch swatch-slate"></i><span>Slate Blue</span></button>
+      <button class="theme-option" data-theme="walnut"><i class="swatch swatch-walnut"></i><span>Classic Walnut</span></button>
+    </div>
+
+    <!-- Time Control Modal -->
+    <div class="modal-backdrop" id="timeModal" hidden>
+      <div class="modal-card" role="dialog" aria-labelledby="timeModalTitle">
+        <div class="modal-header">
+          <h2 id="timeModalTitle">Time Control</h2>
+          <button class="modal-close" id="closeTimeModalBtn" aria-label="Close">✕</button>
+        </div>
+
+        <p class="modal-section-label">Quick Presets</p>
+        <div class="presets-grid" id="presetsGrid">
+          <button class="preset-btn" data-min="1" data-inc="0"><strong>1 + 0</strong><span>Bullet</span></button>
+          <button class="preset-btn" data-min="2" data-inc="1"><strong>2 + 1</strong><span>Bullet</span></button>
+          <button class="preset-btn" data-min="3" data-inc="0"><strong>3 + 0</strong><span>Blitz</span></button>
+          <button class="preset-btn" data-min="3" data-inc="2"><strong>3 + 2</strong><span>Blitz</span></button>
+          <button class="preset-btn" data-min="5" data-inc="0"><strong>5 + 0</strong><span>Blitz</span></button>
+          <button class="preset-btn" data-min="5" data-inc="3"><strong>5 + 3</strong><span>Blitz</span></button>
+          <button class="preset-btn active" data-min="10" data-inc="0"><strong>10 + 0</strong><span>Rapid</span></button>
+          <button class="preset-btn" data-min="15" data-inc="10"><strong>15 + 10</strong><span>Rapid</span></button>
+          <button class="preset-btn" data-min="30" data-inc="0"><strong>30 + 0</strong><span>Classical</span></button>
+          <button class="preset-btn" data-min="0" data-inc="0"><strong>∞</strong><span>Unlimited</span></button>
+        </div>
+
+        <div class="custom-time-header">
+          <p class="modal-section-label">Custom Time per Side</p>
+          <label class="sync-toggle">
+            <input type="checkbox" id="syncTimeCheckbox" checked />
+            <span>Same for both sides</span>
+          </label>
+        </div>
+
+        <div class="custom-sides">
+          <div class="side-time-card">
+            <div class="side-time-title"><span class="side-chip white-chip"></span> White</div>
+            <div class="side-inputs">
+              <label><span>Minutes</span><input type="number" id="whiteMinutes" min="0" max="180" value="10" /></label>
+              <label><span>Increment (s)</span><input type="number" id="whiteIncrement" min="0" max="60" value="0" /></label>
+            </div>
+          </div>
+          <div class="side-time-card">
+            <div class="side-time-title"><span class="side-chip black-chip"></span> Black</div>
+            <div class="side-inputs">
+              <label><span>Minutes</span><input type="number" id="blackMinutes" min="0" max="180" value="10" /></label>
+              <label><span>Increment (s)</span><input type="number" id="blackIncrement" min="0" max="60" value="0" /></label>
+            </div>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button class="btn-secondary" id="cancelTimeBtn">Cancel</button>
+          <button class="btn-primary" id="applyTimeBtn">Apply &amp; New Game</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Floating Drag Piece -->
+    <div class="drag-ghost" id="dragGhost" hidden></div>
+
+    <!-- Toast Notification -->
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+    <script src="pieces.js"></script>
+    <script src="engine.js"></script>
+    <script src="review-engine.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>
