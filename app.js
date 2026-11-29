@@ -1,12 +1,13 @@
-/* ChepieMove — Standard Chess, Acoustic Sounds, PGN Export & Stockfish Game Review */
+/* ChepieMove — Play Bots (200–2000 ELO), 3D Animations, PGN Export & Stockfish 19 Game Review */
 (function () {
   const E = window.ChessEngine;
   const SVGS = window.PIECE_SVGS;
+  const BOT = window.BotEngine;
   const REV = window.ReviewEngine;
 
   const SAMPLE_PGN = `[Event "Chess.com Classic Tactical Sample"]
 [Site "ChepieMove"]
-[Date "2026.11.28"]
+[Date "2026.11.29"]
 [White "Player 1"]
 [Black "Player 2"]
 [Result "1-0"]
@@ -15,8 +16,10 @@
 
   // DOM Elements
   const arenaEl = document.getElementById('arena');
+  const boardStageEl = document.getElementById('boardStage');
   const boardEl = document.getElementById('board');
   const boardArrowLayer = document.getElementById('boardArrowLayer');
+  const confettiLayer = document.getElementById('confettiLayer');
   const evalBarEl = document.getElementById('evalBar');
   const evalFillWhite = document.getElementById('evalFillWhite');
   const evalScoreTop = document.getElementById('evalScoreTop');
@@ -29,13 +32,29 @@
   const bottomPlayerBar = document.getElementById('bottomPlayerBar');
   const topPlayerName = document.getElementById('topPlayerName');
   const bottomPlayerName = document.getElementById('bottomPlayerName');
+  const topEloChip = document.getElementById('topEloChip');
+  const bottomEloChip = document.getElementById('bottomEloChip');
   const topTurnBadge = document.getElementById('topTurnBadge');
   const bottomTurnBadge = document.getElementById('bottomTurnBadge');
   const topCapturedEl = document.getElementById('topCaptured');
   const bottomCapturedEl = document.getElementById('bottomCaptured');
-  const topClockEl = document.getElementById('topClock');
-  const bottomClockEl = document.getElementById('bottomClock');
+  const botSpeechBubble = document.getElementById('botSpeechBubble');
   const mobileMoveRibbonEl = document.getElementById('mobileMoveRibbon');
+
+  // Bot Setup & Match Views
+  const botSetupView = document.getElementById('botSetupView');
+  const botMatchView = document.getElementById('botMatchView');
+  const botSpotlightAvatar = document.getElementById('botSpotlightAvatar');
+  const botSpotlightName = document.getElementById('botSpotlightName');
+  const botSpotlightElo = document.getElementById('botSpotlightElo');
+  const botSpotlightTier = document.getElementById('botSpotlightTier');
+  const botSpotlightQuote = document.getElementById('botSpotlightQuote');
+  const botEngineHint = document.getElementById('botEngineHint');
+  const botEloGrid = document.getElementById('botEloGrid');
+  const pickWhiteBtn = document.getElementById('pickWhiteBtn');
+  const pickBlackBtn = document.getElementById('pickBlackBtn');
+  const startBotMatchBtn = document.getElementById('startBotMatchBtn');
+  const setupCopyPgnBtn = document.getElementById('setupCopyPgnBtn');
 
   const statusBanner = document.getElementById('statusBanner');
   const statusDot = document.getElementById('statusDot');
@@ -52,13 +71,10 @@
   const focusExitIcon = document.getElementById('focusExitIcon');
   const focusLockNote = document.getElementById('focusLockNote');
   const boardDrawBtn = document.getElementById('boardDrawBtn');
-  const boardDrawLabel = document.getElementById('boardDrawLabel');
   const boardResignBtn = document.getElementById('boardResignBtn');
-  const drawOfferBanner = document.getElementById('drawOfferBanner');
-  const drawOfferTitle = document.getElementById('drawOfferTitle');
-  const drawOfferSubtitle = document.getElementById('drawOfferSubtitle');
-  const acceptDrawBtn = document.getElementById('acceptDrawBtn');
-  const declineDrawBtn = document.getElementById('declineDrawBtn');
+
+  const view3dBtn = document.getElementById('view3dBtn');
+  const match3dBtn = document.getElementById('match3dBtn');
 
   const promotionModal = document.getElementById('promotionModal');
   const promotionChoices = document.getElementById('promotionChoices');
@@ -102,59 +118,41 @@
   const reviewMovesList = document.getElementById('reviewMovesList');
   const summaryTable = document.getElementById('summaryTable');
 
-  const timeModal = document.getElementById('timeModal');
-  const timeControlBtn = document.getElementById('timeControlBtn');
-  const timeControlLabel = document.getElementById('timeControlLabel');
-  const syncTimeCheckbox = document.getElementById('syncTimeCheckbox');
-  const whiteMinutesInput = document.getElementById('whiteMinutes');
-  const whiteIncrementInput = document.getElementById('whiteIncrement');
-  const blackMinutesInput = document.getElementById('blackMinutes');
-  const blackIncrementInput = document.getElementById('blackIncrement');
-
   const themePopover = document.getElementById('themePopover');
   const dragGhost = document.getElementById('dragGhost');
   const toastEl = document.getElementById('toast');
 
   // Application State
-  let mode = 'play'; // 'play' | 'review'
+  let mode = 'play'; // 'play' (Play Bots) | 'review' (Review Your Match)
   let game = E.createGame();
+  let selectedBot = BOT.getBotByElo(800);
+  let playerColor = 'w'; // 'w' | 'b'
+  let matchStarted = false;
+  let botThinking = false;
+  let botMoveToken = 0;
+
   let flipped = false;
+  let view3D = false;
   let selectedSquare = null;
   let pendingPromotion = null;
   let soundEnabled = true;
   let audioCtx = null;
 
-  // Match, Focus & PGN State
+  // Focus Mode & PGN State
   let focusMode = false;
   let matchLockedInFocus = false;
-  let pendingDrawOffer = null; // { by: 'w'|'b', to: 'b'|'w' } | null
   let lastCompletedPGN = '';
 
   // Review Mode State
-  let reviewReport = null; // Result from ReviewEngine.analyzeGame
-  let reviewPlyIndex = 0; // 0 = start position, 1..N = after ply i
+  let reviewReport = null;
+  let reviewPlyIndex = 0;
+  let reviewDepth = 15;
   let reviewAbortCtrl = null;
 
   // Pointer Drag State
   let dragState = null;
 
-  // Chess Clock State (milliseconds)
-  let timeConfig = {
-    wBaseMs: 10 * 60 * 1000,
-    wIncMs: 0,
-    bBaseMs: 10 * 60 * 1000,
-    bIncMs: 0,
-    unlimited: false
-  };
-  let clock = {
-    wMs: timeConfig.wBaseMs,
-    bMs: timeConfig.bBaseMs,
-    running: false,
-    paused: false,
-    lastTick: 0,
-    rafId: null,
-    lowTickedSec: { w: null, b: null }
-  };
+  const botColor = () => E.opposite(playerColor);
 
   /* -------------------- Acoustic Chess Sound Engine -------------------- */
   let noiseBuffer = null;
@@ -190,7 +188,6 @@
     filter.type = 'bandpass';
     filter.frequency.setValueAtTime(noiseFreq, startTime);
     filter.Q.setValueAtTime(noiseQ, startTime);
-
     const nGain = ctx.createGain();
     nGain.gain.setValueAtTime(0.0001, startTime);
     nGain.gain.linearRampToValueAtTime(noiseGain, startTime + 0.0025);
@@ -256,20 +253,49 @@
       playTone(392, 0.18, 'triangle', 0.12, 0.05);
       playTone(330, 0.2, 'triangle', 0.12, 0.16);
       playTone(262, 0.34, 'triangle', 0.14, 0.28);
+    } else if (kind === 'victory') {
+      playTone(523, 0.12, 'triangle', 0.13, 0);
+      playTone(659, 0.12, 'triangle', 0.13, 0.1);
+      playTone(784, 0.14, 'triangle', 0.14, 0.2);
+      playTone(1046, 0.34, 'triangle', 0.15, 0.32);
     } else if (kind === 'illegal') {
       playWoodImpact(ctx, now, { noiseFreq: 320, noiseQ: 2.2, noiseDur: 0.025, noiseGain: 0.14, bodyStart: 115, bodyEnd: 55, bodyDur: 0.055, bodyGain: 0.22 });
-    } else if (kind === 'tick') {
-      playTone(880, 0.028, 'sine', 0.045, 0);
     }
   }
 
-  /* -------------------- Toast & Clipboard Helpers -------------------- */
+  /* -------------------- Toast, Speech Bubble, Confetti & PGN Helpers -------------------- */
   let toastTimer = null;
   function notify(msg) {
     toastEl.textContent = msg;
     toastEl.classList.add('show');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2600);
+  }
+
+  let speechTimer = null;
+  function botSay(text, durationMs = 4500) {
+    if (mode !== 'play') return;
+    botSpeechBubble.textContent = text;
+    botSpeechBubble.hidden = false;
+    clearTimeout(speechTimer);
+    if (durationMs > 0) {
+      speechTimer = setTimeout(() => { botSpeechBubble.hidden = true; }, durationMs);
+    }
+  }
+
+  function launchVictoryConfetti() {
+    confettiLayer.innerHTML = '';
+    const colors = ['#81b64c', '#f7c631', '#1baca6', '#ffffff', '#e58f2a', '#5c9ce6'];
+    for (let i = 0; i < 36; i += 1) {
+      const bit = document.createElement('span');
+      bit.className = 'confetti-bit';
+      bit.style.left = `${5 + Math.random() * 90}%`;
+      bit.style.top = `${-10 - Math.random() * 40}px`;
+      bit.style.background = colors[i % colors.length];
+      bit.style.animationDelay = `${Math.random() * 0.35}s`;
+      confettiLayer.appendChild(bit);
+    }
+    setTimeout(() => { confettiLayer.innerHTML = ''; }, 1900);
   }
 
   async function copyText(text, successMsg = 'PGN copied to clipboard!') {
@@ -293,19 +319,17 @@
 
   function buildMatchPGN(history, winner, reason) {
     const result = winner === 'w' ? '1-0' : winner === 'b' ? '0-1' : '1/2-1/2';
-    const tc = timeConfig.unlimited
-      ? '-'
-      : `${Math.round(timeConfig.wBaseMs / 1000)}+${Math.round(timeConfig.wIncMs / 1000)}`;
+    const whiteName = playerColor === 'w' ? 'You' : `${selectedBot.name} (${selectedBot.elo})`;
+    const blackName = playerColor === 'b' ? 'You' : `${selectedBot.name} (${selectedBot.elo})`;
     const termination = winner
-      ? `${winner === 'w' ? 'White' : 'Black'} won by ${reason}`
+      ? `${winner === 'w' ? whiteName : blackName} won by ${reason}`
       : `Game drawn by ${reason}`;
     return E.exportPGN(history, {
-      event: 'ChepieMove Live Match',
+      event: `ChepieMove vs ${selectedBot.name} (${selectedBot.elo} ELO)`,
       site: 'ChepieMove',
-      white: 'White',
-      black: 'Black',
+      white: whiteName,
+      black: blackName,
       result,
-      timeControl: tc,
       termination
     });
   }
@@ -313,10 +337,22 @@
   function saveCompletedPGN(pgn) {
     lastCompletedPGN = pgn;
     sidebarCopyPgnBtn.hidden = !pgn;
+    setupCopyPgnBtn.hidden = !pgn;
     loadLastMatchBtn.hidden = !pgn;
   }
 
-  /* -------------------- Focus Mode Controller -------------------- */
+  /* -------------------- 3D Tabletop View & Focus Mode -------------------- */
+  function toggle3DView() {
+    view3D = !view3D;
+    document.body.classList.toggle('view-3d', view3D);
+    view3dBtn.classList.toggle('active', view3D);
+    match3dBtn.classList.toggle('active', view3D);
+    notify(view3D ? '3D Tabletop View enabled' : 'Classic 2D View enabled');
+  }
+
+  view3dBtn.addEventListener('click', toggle3DView);
+  match3dBtn.addEventListener('click', toggle3DView);
+
   function syncFocusUI() {
     document.body.classList.toggle('focus-mode', focusMode && mode === 'play');
     focusLockNote.hidden = !(focusMode && matchLockedInFocus && mode === 'play');
@@ -348,7 +384,7 @@
     if (lockedByMatch) matchLockedInFocus = true;
     themePopover.hidden = true;
     syncFocusUI();
-    if (!silent) notify(lockedByMatch ? 'Match started — Focus Mode active' : 'Focus Mode enabled');
+    if (!silent) notify(lockedByMatch ? `Match vs ${selectedBot.name} (${selectedBot.elo}) — Focus Mode active` : 'Focus Mode enabled');
   }
 
   function tryExitFocusMode() {
@@ -373,135 +409,131 @@
     else tryExitFocusMode();
   });
 
-  /* -------------------- Chess Clocks -------------------- */
-  function formatClock(ms) {
-    if (timeConfig.unlimited) return '∞';
-    const clamped = Math.max(0, ms);
-    const totalSec = Math.floor(clamped / 1000);
-    const hours = Math.floor(totalSec / 3600);
-    const mins = Math.floor((totalSec % 3600) / 60);
-    const secs = totalSec % 60;
-    if (clamped < 20000) {
-      const tenths = Math.floor((clamped % 1000) / 100);
-      return `${mins}:${String(secs).padStart(2, '0')}.${tenths}`;
-    }
-    if (hours > 0) return `${hours}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  /* -------------------- Bot Setup UI (200..2000 ELO + White/Black Picker) -------------------- */
+  function buildBotGrid() {
+    botEloGrid.innerHTML = '';
+    BOT.BOTS.forEach(bot => {
+      const btn = document.createElement('button');
+      btn.className = `bot-card-btn${bot.elo === selectedBot.elo ? ' active' : ''}`;
+      btn.dataset.elo = bot.elo;
+      btn.setAttribute('role', 'option');
+      btn.setAttribute('aria-selected', String(bot.elo === selectedBot.elo));
+      btn.innerHTML = `
+        <span class="bot-card-emoji">${bot.avatar}</span>
+        <span class="bot-card-elo">${bot.elo}</span>
+        <span class="bot-card-name">${bot.name}</span>
+      `;
+      btn.addEventListener('click', () => {
+        selectedBot = bot;
+        if (bot.elo >= 1100) BOT.prewarm();
+        updateBotSpotlight();
+        renderPlayerBars();
+        playSound('move');
+      });
+      botEloGrid.appendChild(btn);
+    });
   }
 
-  function updateTimeLabel() {
-    if (timeConfig.unlimited) {
-      timeControlLabel.textContent = '∞ Unlimited';
-      return;
-    }
-    const wMin = Math.round(timeConfig.wBaseMs / 60000);
-    const wInc = Math.round(timeConfig.wIncMs / 1000);
-    const bMin = Math.round(timeConfig.bBaseMs / 60000);
-    const bInc = Math.round(timeConfig.bIncMs / 1000);
-    timeControlLabel.textContent = (wMin === bMin && wInc === bInc)
-      ? `${wMin} + ${wInc}`
-      : `W ${wMin}+${wInc} · B ${bMin}+${bInc}`;
+  function updateBotSpotlight() {
+    botSpotlightAvatar.textContent = selectedBot.avatar;
+    botSpotlightName.textContent = selectedBot.name;
+    botSpotlightElo.textContent = `${selectedBot.elo} ELO`;
+    botSpotlightTier.textContent = `${selectedBot.tier} Bot`;
+    botSpotlightQuote.textContent = `“${selectedBot.quote}”`;
+    botEngineHint.textContent = selectedBot.elo >= 1100 ? 'Stockfish 19 NNUE' : 'Instant Calibrated AI';
+    startBotMatchBtn.textContent = `▶ Play vs ${selectedBot.name} (${selectedBot.elo})`;
+
+    botEloGrid.querySelectorAll('.bot-card-btn').forEach(btn => {
+      const isAct = Number(btn.dataset.elo) === selectedBot.elo;
+      btn.classList.toggle('active', isAct);
+      btn.setAttribute('aria-selected', String(isAct));
+    });
   }
 
-  function stopClockImmediately() {
-    if (clock.rafId) {
-      cancelAnimationFrame(clock.rafId);
-      clock.rafId = null;
-    }
-    clock.running = false;
-    clock.paused = false;
-    document.getElementById('pauseClockLabel').textContent = 'Pause';
-    renderClocks();
+  function selectPlayerSide(color) {
+    playerColor = color;
+    flipped = color === 'b';
+    pickWhiteBtn.classList.toggle('active', color === 'w');
+    pickBlackBtn.classList.toggle('active', color === 'b');
+    pickWhiteBtn.setAttribute('aria-pressed', String(color === 'w'));
+    pickBlackBtn.setAttribute('aria-pressed', String(color === 'b'));
+    triggerBoardFlip3D();
+    renderAll();
   }
 
-  function resetClocks() {
-    stopClockImmediately();
-    clock.wMs = timeConfig.wBaseMs;
-    clock.bMs = timeConfig.bBaseMs;
-    clock.lowTickedSec = { w: null, b: null };
-    renderClocks();
+  pickWhiteBtn.addEventListener('click', () => selectPlayerSide('w'));
+  pickBlackBtn.addEventListener('click', () => selectPlayerSide('b'));
+
+  function showSetupSidebar() {
+    matchStarted = false;
+    botThinking = false;
+    botMoveToken += 1;
+    botSetupView.hidden = false;
+    botMatchView.hidden = true;
+    botSpeechBubble.hidden = true;
+    syncFocusUI();
+    renderAll();
   }
 
-  function startClockIfNeeded() {
-    if (mode !== 'play' || timeConfig.unlimited || game.status !== 'playing') return;
-    if (!clock.running) {
-      clock.running = true;
-      clock.paused = false;
-      clock.lastTick = performance.now();
-      tickClock();
+  function startBotMatch(alreadyMovedFirst = false) {
+    botMoveToken += 1;
+    if (!alreadyMovedFirst) {
+      game = E.createGame();
+      selectedSquare = null;
+      pendingPromotion = null;
+      promotionModal.hidden = true;
+      gameOverModal.hidden = true;
+      flipped = playerColor === 'b';
+    }
+    BOT.resetBotGame();
+    if (selectedBot.elo >= 1100) BOT.prewarm();
+
+    matchStarted = true;
+    botSetupView.hidden = true;
+    botMatchView.hidden = false;
+    enterFocusMode(true, false);
+    botSay(BOT.pickReaction('start'), 4000);
+    renderAll();
+
+    // If player chose Black, White Bot makes the opening move immediately!
+    if (!alreadyMovedFirst && playerColor === 'b') {
+      scheduleBotMove(200);
     }
   }
 
-  function tickClock() {
-    if (!clock.running || clock.paused || game.status !== 'playing' || mode !== 'play' || timeConfig.unlimited) {
-      clock.rafId = null;
-      return;
-    }
-    const now = performance.now();
-    const dt = now - clock.lastTick;
-    clock.lastTick = now;
+  startBotMatchBtn.addEventListener('click', () => startBotMatch(false));
 
-    const side = game.turn;
-    if (side === 'w') clock.wMs = Math.max(0, clock.wMs - dt);
-    else clock.bMs = Math.max(0, clock.bMs - dt);
+  /* -------------------- Instant Bot Turn Execution -------------------- */
+  function scheduleBotMove(delayMs = 130) {
+    if (mode !== 'play' || !matchStarted || game.status !== 'playing') return;
+    if (game.turn !== botColor()) return;
 
-    const remaining = side === 'w' ? clock.wMs : clock.bMs;
-    if (remaining > 0 && remaining <= 10000) {
-      const sec = Math.ceil(remaining / 1000);
-      if (clock.lowTickedSec[side] !== sec) {
-        clock.lowTickedSec[side] = sec;
-        playSound('tick');
-      }
-    }
-
-    renderClocks();
-
-    if (remaining <= 0) {
-      pendingDrawOffer = null;
-      stopClockImmediately();
-      E.handleTimeout(game, side);
-      const pgn = buildMatchPGN(game.history, game.winner, game.endReason);
-      saveCompletedPGN(pgn);
-      unlockFocusAfterGameEnd();
-      playSound('gameover');
-      renderStatus();
-      showGameOverModal({ winner: game.winner, reason: game.endReason, pgn });
-      return;
-    }
-
-    clock.rafId = requestAnimationFrame(tickClock);
-  }
-
-  function togglePauseClock() {
-    if (mode !== 'play' || timeConfig.unlimited || !clock.running || game.status !== 'playing') return;
-    clock.paused = !clock.paused;
-    document.getElementById('pauseClockLabel').textContent = clock.paused ? 'Resume' : 'Pause';
-    if (!clock.paused) {
-      clock.lastTick = performance.now();
-      tickClock();
-      notify('Clock resumed.');
-    } else {
-      if (clock.rafId) { cancelAnimationFrame(clock.rafId); clock.rafId = null; }
-      notify('Clock paused.');
-    }
+    const myToken = ++botMoveToken;
+    botThinking = true;
+    renderPlayerBars();
     renderStatus();
+
+    setTimeout(async () => {
+      if (myToken !== botMoveToken || mode !== 'play' || game.status !== 'playing' || game.turn !== botColor()) {
+        botThinking = false;
+        return;
+      }
+
+      const botMove = await BOT.getBotMove(game, selectedBot.elo);
+
+      if (myToken !== botMoveToken || mode !== 'play' || game.status !== 'playing' || game.turn !== botColor()) {
+        botThinking = false;
+        return;
+      }
+
+      botThinking = false;
+      if (!botMove) return;
+
+      commitMove(botMove.from, botMove.to, botMove.promotion || 'q', true, true);
+    }, delayMs);
   }
 
-  function renderClocks() {
-    const topColor = flipped ? 'w' : 'b';
-    const bottomColor = flipped ? 'b' : 'w';
-    const applyClock = (el, color) => {
-      const ms = color === 'w' ? clock.wMs : clock.bMs;
-      el.textContent = formatClock(ms);
-      el.classList.toggle('active', game.status === 'playing' && clock.running && game.turn === color && !clock.paused);
-      el.classList.toggle('low-time', !timeConfig.unlimited && ms > 0 && ms < 20000 && game.turn === color && game.status === 'playing' && clock.running);
-      el.classList.toggle('flagged', !timeConfig.unlimited && ms <= 0);
-    };
-    applyClock(topClockEl, topColor);
-    applyClock(bottomClockEl, bottomColor);
-  }
-
-  /* -------------------- Board Geometry & Arrow Helpers -------------------- */
+  /* -------------------- Board Geometry, 3D Animations & Arrow Helpers -------------------- */
   function displayOrder() {
     const order = [];
     if (!flipped) {
@@ -514,6 +546,13 @@
 
   function getSquareEl(index) {
     return boardEl.querySelector(`.square[data-index="${index}"]`);
+  }
+
+  function triggerBoardFlip3D() {
+    boardStageEl.classList.remove('flipping-3d');
+    void boardStageEl.offsetWidth;
+    boardStageEl.classList.add('flipping-3d');
+    setTimeout(() => boardStageEl.classList.remove('flipping-3d'), 440);
   }
 
   function squareCenterSVG(sqIndex) {
@@ -568,8 +607,11 @@
         const ghost = document.createElement('div');
         ghost.className = 'capture-ghost';
         ghost.innerHTML = SVGS[capturedInfo.piece];
+        const ring = document.createElement('div');
+        ring.className = 'capture-ring';
+        capSq.appendChild(ring);
         capSq.appendChild(ghost);
-        setTimeout(() => ghost.remove(), 240);
+        setTimeout(() => { ghost.remove(); ring.remove(); }, 340);
       }
     }
     movesToAnimate.forEach(({ from, to }) => {
@@ -584,18 +626,20 @@
       const dy = fromRect.top - toRect.top;
       pieceEl.classList.add('animating');
       pieceEl.style.transition = 'none';
-      pieceEl.style.transform = `translate(${dx}px, ${dy}px)`;
+      pieceEl.style.transform = `translate3d(${dx}px, ${dy}px, 14px) scale(1.12)`;
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
-          pieceEl.style.transition = 'transform 200ms cubic-bezier(0.2, 0.9, 0.25, 1)';
-          pieceEl.style.transform = 'translate(0, 0)';
+          pieceEl.style.transition = 'transform 220ms cubic-bezier(0.2, 0.9, 0.25, 1)';
+          pieceEl.style.transform = 'translate3d(0, 0, 0) scale(1)';
           const cleanup = () => {
             pieceEl.classList.remove('animating');
             pieceEl.style.transition = '';
             pieceEl.style.transform = '';
+            pieceEl.classList.add('landed');
+            setTimeout(() => pieceEl.classList.remove('landed'), 230);
           };
           pieceEl.addEventListener('transitionend', cleanup, { once: true });
-          setTimeout(cleanup, 230);
+          setTimeout(cleanup, 240);
         });
       });
     });
@@ -604,12 +648,8 @@
   /* -------------------- Board & Player Rendering -------------------- */
   function getActiveBoardData() {
     if (mode === 'review') {
-      if (!reviewReport) {
-        return { board: E.createStandardBoard(), lastMove: null, reviewPly: null };
-      }
-      if (reviewPlyIndex === 0) {
-        return { board: reviewReport.startBoard, lastMove: null, reviewPly: null };
-      }
+      if (!reviewReport) return { board: E.createStandardBoard(), lastMove: null, reviewPly: null };
+      if (reviewPlyIndex === 0) return { board: reviewReport.startBoard, lastMove: null, reviewPly: null };
       const ply = reviewReport.plies[reviewPlyIndex - 1];
       return { board: ply.boardAfter, lastMove: ply.move, reviewPly: ply };
     }
@@ -624,7 +664,7 @@
     const order = displayOrder();
     const legalMap = new Map();
 
-    if (mode === 'play' && selectedSquare !== null) {
+    if (mode === 'play' && selectedSquare !== null && game.turn === playerColor && !botThinking) {
       E.getLegalMovesForSquare(game, selectedSquare).forEach(m => {
         if (!legalMap.has(m.to)) legalMap.set(m.to, m);
       });
@@ -647,15 +687,9 @@
       sq.setAttribute('role', 'gridcell');
       sq.setAttribute('aria-label', `${E.squareName(sqIndex)}${piece ? ` ${piece[0] === 'w' ? 'White' : 'Black'} ${E.PIECE_NAMES[piece[1]]}` : ''}`);
 
-      if (lastMove && (sqIndex === lastMove.from || sqIndex === lastMove.to)) {
-        sq.classList.add('last-move');
-      }
-      if (mode === 'play' && sqIndex === selectedSquare) {
-        sq.classList.add('selected');
-      }
-      if ((whiteInCheck && sqIndex === whiteKingSq) || (blackInCheck && sqIndex === blackKingSq)) {
-        sq.classList.add('in-check');
-      }
+      if (lastMove && (sqIndex === lastMove.from || sqIndex === lastMove.to)) sq.classList.add('last-move');
+      if (mode === 'play' && sqIndex === selectedSquare) sq.classList.add('selected');
+      if ((whiteInCheck && sqIndex === whiteKingSq) || (blackInCheck && sqIndex === blackKingSq)) sq.classList.add('in-check');
       if (legalMap.has(sqIndex)) {
         const lm = legalMap.get(sqIndex);
         sq.classList.add(lm.capture || curBoard[sqIndex] ? 'legal-capture' : 'legal-move');
@@ -676,13 +710,13 @@
 
       if (piece) {
         const pieceEl = document.createElement('div');
-        pieceEl.className = 'piece';
+        const isBotPiece = mode === 'play' && piece[0] !== playerColor;
+        pieceEl.className = `piece${isBotPiece ? ' bot-piece' : ''}`;
         pieceEl.dataset.piece = piece;
         pieceEl.innerHTML = SVGS[piece];
         sq.appendChild(pieceEl);
       }
 
-      // On-Board Chess.com Classification Badge in Review Mode
       if (reviewPly && sqIndex === reviewPly.move.to) {
         const badge = document.createElement('span');
         badge.className = 'square-review-badge';
@@ -695,19 +729,14 @@
       boardEl.appendChild(sq);
     });
 
-    // Show Stockfish best-move arrow in Review mode on Inaccuracy, Mistake, or Blunder
     if (reviewPly && ['inaccuracy', 'mistake', 'blunder'].includes(reviewPly.category.key) && reviewPly.bestUCI && reviewPly.bestUCI !== reviewPly.uci) {
       drawBestMoveArrow(reviewPly.bestUCI);
     }
   }
 
-  /**
-   * Updates selection and legal-move highlight classes IN PLACE without rebuilding board DOM.
-   * Critical for mobile touch drag-and-drop: replacing DOM nodes during pointerdown cancels touch capture!
-   */
   function updateSelectionHighlights() {
     const legalMap = new Map();
-    if (mode === 'play' && selectedSquare !== null) {
+    if (mode === 'play' && selectedSquare !== null && game.turn === playerColor && !botThinking) {
       E.getLegalMovesForSquare(game, selectedSquare).forEach(m => {
         if (!legalMap.has(m.to)) legalMap.set(m.to, m);
       });
@@ -731,17 +760,35 @@
     const bottomColor = flipped ? 'b' : 'w';
     const mat = E.getCapturedAndMaterial(curBoard);
 
-    const wName = (mode === 'review' && reviewReport?.headers?.White) ? reviewReport.headers.White : 'White';
-    const bName = (mode === 'review' && reviewReport?.headers?.Black) ? reviewReport.headers.Black : 'Black';
-
-    const setupBar = (bar, avatar, nameEl, badgeEl, capEl, color) => {
+    const setupBar = (bar, avatar, nameEl, eloEl, badgeEl, capEl, color) => {
       bar.dataset.color = color;
-      const isTurn = mode === 'play' && game.status === 'playing' && game.turn === color;
+      const isBotSide = mode === 'play' && color === botColor();
+      const isTurn = mode === 'play' && game.status === 'playing' && game.turn === color && (matchStarted || color === 'w');
+
       bar.classList.toggle('active-turn', isTurn);
       avatar.className = `player-avatar ${color === 'w' ? 'white-avatar' : 'black-avatar'}`;
-      avatar.innerHTML = SVGS[color + 'k'];
-      nameEl.textContent = color === 'w' ? wName : bName;
-      badgeEl.hidden = !isTurn;
+
+      if (mode === 'review') {
+        avatar.innerHTML = SVGS[color + 'k'];
+        nameEl.textContent = color === 'w'
+          ? (reviewReport?.headers?.White || 'White')
+          : (reviewReport?.headers?.Black || 'Black');
+        eloEl.hidden = true;
+        badgeEl.hidden = true;
+      } else if (isBotSide) {
+        avatar.textContent = selectedBot.avatar;
+        nameEl.textContent = selectedBot.name;
+        eloEl.textContent = `${selectedBot.elo} ELO`;
+        eloEl.hidden = false;
+        badgeEl.textContent = botThinking ? 'Moving…' : 'Bot';
+        badgeEl.hidden = !isTurn;
+      } else {
+        avatar.innerHTML = SVGS[color + 'k'];
+        nameEl.textContent = `You (${color === 'w' ? 'White' : 'Black'})`;
+        eloEl.hidden = true;
+        badgeEl.textContent = 'Your Turn';
+        badgeEl.hidden = !isTurn;
+      }
 
       const captured = color === 'w' ? mat.capturedByWhite : mat.capturedByBlack;
       const advantage = color === 'w' ? mat.whiteAdvantage : mat.blackAdvantage;
@@ -750,14 +797,13 @@
         .join('') + (advantage > 0 ? `<span class="material-adv">+${advantage}</span>` : '');
     };
 
-    setupBar(topPlayerBar, topAvatarEl, topPlayerName, topTurnBadge, topCapturedEl, topColor);
-    setupBar(bottomPlayerBar, bottomAvatarEl, bottomPlayerName, bottomTurnBadge, bottomCapturedEl, bottomColor);
-    if (mode === 'play') renderClocks();
+    setupBar(topPlayerBar, topAvatarEl, topPlayerName, topEloChip, topTurnBadge, topCapturedEl, topColor);
+    setupBar(bottomPlayerBar, bottomAvatarEl, bottomPlayerName, bottomEloChip, bottomTurnBadge, bottomCapturedEl, bottomColor);
   }
 
   function renderStatus() {
-    const turnName = game.turn === 'w' ? 'White' : 'Black';
     const inCheck = E.isKingInCheck(game.board, game.turn);
+    const isPlayerTurn = game.turn === playerColor;
 
     statusBanner.classList.remove('in-check', 'game-over');
     statusDot.className = 'status-dot';
@@ -766,53 +812,37 @@
       if (inCheck) {
         statusBanner.classList.add('in-check');
         statusDot.classList.add('check');
-        statusHeadline.textContent = `${turnName} is in Check!`;
-        statusDetail.textContent = 'Move King, block the check, or capture the attacker';
+        statusHeadline.textContent = isPlayerTurn ? 'You are in Check!' : `${selectedBot.name} is in Check!`;
+        statusDetail.textContent = isPlayerTurn ? 'Move your King, block, or capture the attacker' : `${selectedBot.name} must escape check`;
       } else {
         if (game.turn === 'b') statusDot.classList.add('black');
-        statusHeadline.textContent = `${turnName} to move`;
-        if (clock.paused) statusDetail.textContent = 'Clock paused';
-        else if (game.history.length === 0) statusDetail.textContent = 'Make a move to start match & Focus Mode';
-        else statusDetail.textContent = timeConfig.unlimited ? 'Unlimited time' : 'Live match in progress';
+        statusHeadline.textContent = isPlayerTurn ? 'Your turn' : `${selectedBot.name} is moving…`;
+        statusDetail.textContent = `Playing vs ${selectedBot.name} (${selectedBot.elo} ELO)`;
       }
     } else {
       statusBanner.classList.add('game-over');
-      statusHeadline.textContent = game.winner ? `${game.winner === 'w' ? 'White' : 'Black'} wins` : 'Draw';
+      if (game.winner === playerColor) statusHeadline.textContent = 'You win!';
+      else if (game.winner === botColor()) statusHeadline.textContent = `${selectedBot.name} wins`;
+      else statusHeadline.textContent = 'Draw';
       statusDetail.textContent = game.endReason || 'Game over';
     }
 
-    const canActInGame = game.status === 'playing';
-    const hasMoves = game.history.length > 0;
-    const drawOffered = Boolean(pendingDrawOffer);
-    document.getElementById('undoBtn').disabled = !hasMoves || !canActInGame;
-    document.getElementById('pauseClockBtn').disabled = timeConfig.unlimited || !clock.running || !canActInGame;
-    document.getElementById('drawBtn').disabled = !canActInGame || drawOffered;
-    document.getElementById('resignBtn').disabled = !canActInGame;
-    boardDrawBtn.disabled = !canActInGame || drawOffered;
-    boardDrawLabel.textContent = drawOffered ? 'Offered…' : 'Draw';
-    boardResignBtn.disabled = !canActInGame;
-    syncDrawOfferUI();
+    const canAct = matchStarted && game.status === 'playing' && !botThinking;
+    const minUndoPlies = playerColor === 'w' ? 2 : 3;
+    document.getElementById('undoBtn').disabled = !canAct || game.history.length < minUndoPlies;
+    document.getElementById('drawBtn').disabled = !canAct;
+    document.getElementById('resignBtn').disabled = !canAct;
+    boardDrawBtn.disabled = !canAct;
+    boardResignBtn.disabled = !canAct;
     syncFocusUI();
-  }
-
-  function syncDrawOfferUI() {
-    if (!pendingDrawOffer || game.status !== 'playing' || mode !== 'play') {
-      drawOfferBanner.hidden = true;
-      return;
-    }
-    const fromName = pendingDrawOffer.by === 'w' ? 'White' : 'Black';
-    const toName = pendingDrawOffer.to === 'w' ? 'White' : 'Black';
-    drawOfferTitle.textContent = `${fromName} offers a draw`;
-    drawOfferSubtitle.textContent = `${toName}, do you accept or decline?`;
-    drawOfferBanner.hidden = false;
   }
 
   function renderMoveHistory() {
     const count = game.history.length;
     movesCountEl.textContent = `${count} ${count === 1 ? 'ply' : 'plies'}`;
     if (count === 0) {
-      movesListEl.innerHTML = '<div class="moves-empty">Make your first move to begin the match.</div>';
-      mobileMoveRibbonEl.innerHTML = '<span class="ribbon-empty">Make a move to start the match</span>';
+      movesListEl.innerHTML = '<div class="moves-empty">Make your opening move!</div>';
+      mobileMoveRibbonEl.innerHTML = `<span class="ribbon-empty">Ready vs ${selectedBot.name} (${selectedBot.elo} ELO)</span>`;
       return;
     }
 
@@ -861,67 +891,65 @@
     setTimeout(() => pieceEl.classList.remove('illegal-shake'), 320);
   }
 
-  function attemptMove(from, to, animate = true) {
+  function attemptPlayerMove(from, to, animate = true) {
+    // Strictly enforce: player can ONLY move their own color on their own turn!
+    if (game.turn !== playerColor || botThinking) return false;
+    const movingPiece = game.board[from];
+    if (!movingPiece || movingPiece[0] !== playerColor) return false;
+
     const legal = E.getLegalMovesForSquare(game, from);
     const matching = legal.filter(m => m.to === to);
     if (matching.length === 0) {
-      if (game.board[from]) {
-        notify('Illegal move');
-        playSound('illegal');
-        shakeSquare(from);
-      }
+      notify('Illegal move');
+      playSound('illegal');
+      shakeSquare(from);
       return false;
     }
     if (matching.some(m => m.promotion)) {
-      pendingPromotion = { from, to, color: game.board[from][0], animate };
-      openPromotionModal(game.board[from][0]);
+      pendingPromotion = { from, to, color: playerColor, animate };
+      openPromotionModal(playerColor);
       return true;
     }
-    return commitMove(from, to, 'q', animate);
+    return commitMove(from, to, 'q', animate, false);
   }
 
-  function commitMove(from, to, promotion, animate) {
-    const wasFirstMove = game.history.length === 0;
-    const movingColor = game.turn;
+  function commitMove(from, to, promotion, animate, isBotMove = false) {
     const record = E.makeMove(game, from, to, promotion);
     if (!record) return false;
 
     selectedSquare = null;
 
-    if (pendingDrawOffer && movingColor === pendingDrawOffer.to) {
-      pendingDrawOffer = null;
-    }
-
-    if (wasFirstMove && game.status === 'playing') {
-      enterFocusMode(true, false);
-    }
-
-    if (!timeConfig.unlimited) {
-      if (clock.running) {
-        if (movingColor === 'w') clock.wMs += timeConfig.wIncMs;
-        else clock.bMs += timeConfig.bIncMs;
-      } else {
-        startClockIfNeeded();
-      }
-      if (game.status !== 'playing') stopClockImmediately();
+    // If player moved directly as White before pressing Start, auto-start match & enter Focus Mode!
+    if (!matchStarted && !isBotMove) {
+      startBotMatch(true);
     }
 
     let finishedPGN = '';
     if (game.status !== 'playing') {
-      pendingDrawOffer = null;
       finishedPGN = buildMatchPGN(game.history, game.winner, game.endReason);
       saveCompletedPGN(finishedPGN);
       unlockFocusAfterGameEnd();
-      playSound('gameover');
+      if (game.winner === playerColor) {
+        playSound('victory');
+        launchVictoryConfetti();
+        botSay(BOT.pickReaction('playerWin'), 6000);
+      } else {
+        playSound('gameover');
+        if (game.winner === botColor()) botSay(BOT.pickReaction('botWin'), 6000);
+      }
     } else if (record.inCheck) {
       playSound('check');
-      notify(`Check! ${game.turn === 'w' ? 'White' : 'Black'} must defend the King.`);
+      botSay(BOT.pickReaction(isBotMove ? 'botCheck' : 'check'), 3500);
     } else if (record.move.promotion) {
       playSound('promote');
     } else if (record.move.castle) {
       playSound('castle');
+      if (!isBotMove) botSay(BOT.pickReaction('castle'), 3200);
     } else if (record.move.capture) {
       playSound('capture');
+      if (E.PIECE_VALUES[record.move.capture[1]] >= 3) {
+        botSay(BOT.pickReaction(isBotMove ? 'botCapture' : 'capture'), 3200);
+      }
     } else {
       playSound('move');
     }
@@ -938,7 +966,10 @@
     }
 
     if (game.status !== 'playing') {
-      setTimeout(() => showGameOverModal({ winner: game.winner, reason: game.endReason, pgn: finishedPGN }), 240);
+      setTimeout(() => showGameOverModal({ winner: game.winner, reason: game.endReason, pgn: finishedPGN }), 280);
+    } else if (!isBotMove && game.turn === botColor()) {
+      // Trigger Bot's instant response!
+      scheduleBotMove(120);
     }
     return true;
   }
@@ -954,7 +985,7 @@
         const req = pendingPromotion;
         pendingPromotion = null;
         promotionModal.hidden = true;
-        if (req) commitMove(req.from, req.to, type, req.animate);
+        if (req) commitMove(req.from, req.to, type, req.animate, false);
       });
       promotionChoices.appendChild(btn);
     });
@@ -965,7 +996,7 @@
     pendingPromotion = null;
     promotionModal.hidden = true;
     selectedSquare = null;
-    renderBoard();
+    updateSelectionHighlights();
   });
 
   function showGameOverModal({ winner, reason, pgn } = {}) {
@@ -973,16 +1004,14 @@
     const r = reason || game.endReason || 'Game over';
     const pgnStr = pgn || lastCompletedPGN;
 
-    if (w === 'w') {
-      gameOverScore.textContent = '1 – 0';
-      gameOverTitle.textContent = 'White Wins';
-    } else if (w === 'b') {
-      gameOverScore.textContent = '0 – 1';
-      gameOverTitle.textContent = 'Black Wins';
-    } else {
-      gameOverScore.textContent = '½ – ½';
-      gameOverTitle.textContent = 'Draw';
-    }
+    if (w === 'w') gameOverScore.textContent = '1 – 0';
+    else if (w === 'b') gameOverScore.textContent = '0 – 1';
+    else gameOverScore.textContent = '½ – ½';
+
+    if (w === playerColor) gameOverTitle.textContent = 'You Win!';
+    else if (w === botColor()) gameOverTitle.textContent = `${selectedBot.name} Wins`;
+    else gameOverTitle.textContent = 'Draw';
+
     gameOverReason.textContent = `by ${r}`;
     gameOverPgnText.value = pgnStr || '';
     document.getElementById('gameOverPgnBox').hidden = !pgnStr;
@@ -991,72 +1020,59 @@
     gameOverModal.hidden = false;
   }
 
-  /* -------------------- Two-Sided Draw Offer & Resign Handlers -------------------- */
-  function handleOfferDraw() {
-    if (game.status !== 'playing' || pendingDrawOffer) return;
-    const by = game.turn;
-    const to = E.opposite(by);
-    pendingDrawOffer = { by, to };
-    playTone(520, 0.08, 'sine', 0.09, 0);
-    playTone(660, 0.1, 'sine', 0.09, 0.07);
-    renderStatus();
-    notify(`${by === 'w' ? 'White' : 'Black'} offered a draw — waiting for ${to === 'w' ? 'White' : 'Black'} to respond.`);
-  }
-
-  function handleAcceptDraw() {
-    if (game.status !== 'playing' || !pendingDrawOffer) return;
-    pendingDrawOffer = null;
-    stopClockImmediately();
-    game.status = 'draw';
-    game.winner = null;
-    game.endReason = 'Mutual agreement';
-    const pgn = buildMatchPGN(game.history, null, game.endReason);
-    saveCompletedPGN(pgn);
-    unlockFocusAfterGameEnd();
-    playSound('gameover');
-    renderAll();
-    showGameOverModal({ winner: null, reason: game.endReason, pgn });
-    notify('Draw accepted — timer stopped. PGN is ready to copy or review.');
-  }
-
-  function handleDeclineDraw() {
-    if (!pendingDrawOffer) return;
-    const decliner = pendingDrawOffer.to === 'w' ? 'White' : 'Black';
-    pendingDrawOffer = null;
-    playSound('illegal');
-    renderStatus();
-    notify(`${decliner} declined the draw offer — play continues.`);
+  /* -------------------- Bot Draw Evaluation & Resign Handlers -------------------- */
+  function handleOfferDrawToBot() {
+    if (!matchStarted || game.status !== 'playing' || botThinking) return;
+    const accepted = BOT.evaluateDrawOffer(game, botColor());
+    if (accepted) {
+      botMoveToken += 1;
+      game.status = 'draw';
+      game.winner = null;
+      game.endReason = `${selectedBot.name} accepted draw`;
+      const pgn = buildMatchPGN(game.history, null, 'mutual agreement');
+      saveCompletedPGN(pgn);
+      unlockFocusAfterGameEnd();
+      playSound('gameover');
+      botSay('Fair enough — draw accepted!', 4500);
+      renderAll();
+      showGameOverModal({ winner: null, reason: 'Mutual agreement', pgn });
+      notify(`${selectedBot.name} accepted your draw offer!`);
+    } else {
+      playSound('illegal');
+      const line = BOT.pickReaction('drawDeclined');
+      botSay(line, 4000);
+      notify(`${selectedBot.name} (${selectedBot.elo}) declined your draw offer.`);
+    }
   }
 
   function handleResign() {
-    if (game.status !== 'playing') return;
-    const loser = game.turn;
-    const winner = E.opposite(loser);
-    const reason = `${loser === 'w' ? 'White' : 'Black'} resigned`;
+    if (!matchStarted || game.status !== 'playing') return;
+    botMoveToken += 1;
+    botThinking = false;
+    const winner = botColor();
+    const reason = 'Resignation';
 
-    // Capture full PGN of the match BEFORE resetting the board to standard placement
-    const pgn = buildMatchPGN(game.history, winner, reason);
+    // Save completed match PGN BEFORE resetting board to standard placement
+    const pgn = buildMatchPGN(game.history, winner, 'resignation');
     saveCompletedPGN(pgn);
-
-    pendingDrawOffer = null;
-    stopClockImmediately();
     unlockFocusAfterGameEnd();
 
     // Reset board back to standard starting piece placement
     game = E.createGame();
+    matchStarted = false;
     selectedSquare = null;
     pendingPromotion = null;
     promotionModal.hidden = true;
-    resetClocks();
 
     playSound('gameover');
+    botSay('Good game! Ready for a rematch anytime.', 5000);
     renderAll();
 
     statusBanner.classList.add('game-over');
-    statusHeadline.textContent = `${winner === 'w' ? 'White' : 'Black'} wins`;
-    statusDetail.textContent = `${reason} · Board reset to starting position`;
+    statusHeadline.textContent = `${selectedBot.name} wins`;
+    statusDetail.textContent = 'You resigned · Board reset to starting position';
     showGameOverModal({ winner, reason, pgn });
-    notify(`${reason}. Board reset — copy PGN or review your match!`);
+    notify('You resigned. Board reset — copy PGN, review match, or exit Focus Mode.');
   }
 
   /* -------------------- Pointer Drag-and-Drop & Mobile Touch Response -------------------- */
@@ -1080,45 +1096,50 @@
   }
 
   function dragAimPoint(e, state) {
-    // Lift dragged piece slightly above finger on touch screens so target square is always visible
     const offsetY = state.isTouch ? -Math.min(42, state.size * 0.5) : 0;
     return { x: e.clientX, y: e.clientY + offsetY };
   }
 
   boardEl.addEventListener('pointerdown', e => {
-    if (mode !== 'play' || !e.isPrimary || pendingPromotion || game.status !== 'playing') return;
+    if (mode !== 'play' || !e.isPrimary || pendingPromotion || game.status !== 'playing' || botThinking) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+    // Never allow interacting if it's the Bot's turn (e.g., before clicking Start when Black is chosen)
+    if (game.turn !== playerColor) {
+      if (!matchStarted && playerColor === 'b') {
+        notify(`Click "Play vs ${selectedBot.name}" so White Bot plays first!`);
+      }
+      return;
+    }
 
     const sqIndex = squareFromPoint(e.clientX, e.clientY);
     if (sqIndex === null) return;
 
     const piece = game.board[sqIndex];
-    const isOwnPiece = piece && piece[0] === game.turn;
+    // Strictly allow touching ONLY the player's own pieces — Bot pieces can NEVER be moved or altered
+    const isOwnPiece = piece && piece[0] === playerColor;
 
-    // Tap-to-move: if a piece is already selected and user taps a legal destination, move smoothly
     if (selectedSquare !== null && selectedSquare !== sqIndex) {
       const legal = E.getLegalMovesForSquare(game, selectedSquare);
       if (legal.some(m => m.to === sqIndex)) {
-        attemptMove(selectedSquare, sqIndex, true);
+        attemptPlayerMove(selectedSquare, sqIndex, true);
         return;
       }
     }
 
     if (!isOwnPiece) {
       if (selectedSquare !== null) {
-        attemptMove(selectedSquare, sqIndex, true);
+        attemptPlayerMove(selectedSquare, sqIndex, true);
         selectedSquare = null;
         updateSelectionHighlights();
       }
       return;
     }
 
-    // Prevent default touch scroll/selection right on the board
     if (e.pointerType === 'touch') e.preventDefault();
 
     const wasAlreadySelected = selectedSquare === sqIndex;
     selectedSquare = sqIndex;
-    // Update highlights IN PLACE so the touched DOM node is never destroyed mid-gesture!
     updateSelectionHighlights();
 
     const sqEl = getSquareEl(sqIndex);
@@ -1140,7 +1161,6 @@
       lastHoverSq: null
     };
 
-    // Capture pointer directly on boardEl so mobile browsers deliver every pointermove & pointerup reliably
     try {
       if (boardEl.setPointerCapture) boardEl.setPointerCapture(e.pointerId);
     } catch {}
@@ -1191,11 +1211,7 @@
     releaseDragCapture(e.pointerId);
     dragState = null;
 
-    if (canceled) {
-      updateSelectionHighlights();
-      return;
-    }
-
+    if (canceled) { updateSelectionHighlights(); return; }
     if (!state.dragging) {
       if (state.wasAlreadySelected) {
         selectedSquare = null;
@@ -1210,25 +1226,19 @@
       updateSelectionHighlights();
       return;
     }
-    if (!attemptMove(state.from, dropSq, false)) {
-      updateSelectionHighlights();
-    }
+    if (!attemptPlayerMove(state.from, dropSq, false)) updateSelectionHighlights();
   }
 
   boardEl.addEventListener('pointermove', handlePointerMove);
   boardEl.addEventListener('pointerup', e => handlePointerEnd(e, false));
   boardEl.addEventListener('pointercancel', e => handlePointerEnd(e, true));
-  // Fallback listeners on window in case pointer capture isn't supported
   window.addEventListener('pointermove', handlePointerMove);
   window.addEventListener('pointerup', e => handlePointerEnd(e, false));
   window.addEventListener('pointercancel', e => handlePointerEnd(e, true));
-  // Extra iOS Safari guard: block touch-scrolling while dragging a piece on the board
-  boardEl.addEventListener('touchmove', e => {
-    if (mode === 'play' && dragState) e.preventDefault();
-  }, { passive: false });
+  boardEl.addEventListener('touchmove', e => { if (mode === 'play' && dragState) e.preventDefault(); }, { passive: false });
   boardEl.addEventListener('contextmenu', e => e.preventDefault());
 
-  /* -------------------- Review Your Match (Stockfish Analysis & Stepping) -------------------- */
+  /* -------------------- Review Your Match (Stockfish 19 NNUE) -------------------- */
   function updateEvalBar(cpWhite, evalText) {
     const winPctWhite = REV.cpToWinPercent(cpWhite);
     const clampedPct = Math.max(4, Math.min(96, winPctWhite));
@@ -1254,7 +1264,6 @@
     whiteAccVal.textContent = `${reviewReport.accuracy.w.toFixed(1)}%`;
     blackAccVal.textContent = `${reviewReport.accuracy.b.toFixed(1)}%`;
 
-    // Build clickable color-coded move list
     let mHtml = '';
     const plies = reviewReport.plies;
     for (let i = 0; i < plies.length; i += 2) {
@@ -1278,7 +1287,6 @@
       btn.addEventListener('click', () => goToReviewPly(Number(btn.dataset.ply), true));
     });
 
-    // Build Chess.com-style Category Breakdown Table
     const order = ['brilliant', 'great', 'best', 'excellent', 'good', 'book', 'inaccuracy', 'mistake', 'blunder'];
     summaryTable.innerHTML = order.map(key => {
       const cat = REV.CLASSIFICATIONS[key];
@@ -1362,18 +1370,15 @@
 
     analyzePgnBtn.disabled = true;
     reviewProgressBox.hidden = false;
-    reviewProgressText.textContent = 'Connecting to Stockfish…';
+    reviewProgressText.textContent = 'Loading Stockfish 19 NNUE…';
     reviewProgressPct.textContent = '0%';
     reviewProgressFill.style.width = '0%';
 
     const result = await REV.analyzeGame(pgnText, {
-      depth: 11,
+      depth: reviewDepth,
       signal: reviewAbortCtrl.signal,
       onProgress: ({ stage, done, total, engineName }) => {
-        if (stage === 'init') {
-          reviewProgressText.textContent = engineName;
-          return;
-        }
+        if (stage === 'init') { reviewProgressText.textContent = engineName; return; }
         const pct = total > 0 ? Math.round((done / total) * 100) : 100;
         reviewProgressText.textContent = `${engineName} · Reviewing move ${done} / ${total}`;
         reviewProgressPct.textContent = `${pct}%`;
@@ -1385,15 +1390,8 @@
     reviewProgressBox.hidden = true;
     reviewAbortCtrl = null;
 
-    if (result.aborted) {
-      notify('Analysis canceled.');
-      return;
-    }
-    if (result.error) {
-      notify(result.error);
-      playSound('illegal');
-      return;
-    }
+    if (result.aborted) { notify('Analysis canceled.'); return; }
+    if (result.error) { notify(result.error); playSound('illegal'); return; }
 
     reviewReport = result;
     reviewPlyIndex = 0;
@@ -1402,24 +1400,17 @@
     notify(`Game Review complete (${result.engineName})!`);
   }
 
-  analyzePgnBtn.addEventListener('click', () => {
-    runStockfishReview(pgnInput.value);
+  analyzePgnBtn.addEventListener('click', () => runStockfishReview(pgnInput.value));
+  document.querySelectorAll('#depthPills .depth-pill').forEach(btn => {
+    btn.addEventListener('click', () => {
+      reviewDepth = Number(btn.dataset.depth) || 15;
+      document.querySelectorAll('#depthPills .depth-pill').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+    });
   });
-
-  cancelReviewBtn.addEventListener('click', () => {
-    if (reviewAbortCtrl) reviewAbortCtrl.abort();
-  });
-
-  loadSamplePgnBtn.addEventListener('click', () => {
-    pgnInput.value = SAMPLE_PGN;
-    notify('Sample game loaded — click "Analyze with Stockfish"!');
-  });
-
-  loadLastMatchBtn.addEventListener('click', () => {
-    if (!lastCompletedPGN) return;
-    pgnInput.value = lastCompletedPGN;
-    notify('Loaded your last completed match PGN.');
-  });
+  cancelReviewBtn.addEventListener('click', () => { if (reviewAbortCtrl) reviewAbortCtrl.abort(); });
+  loadSamplePgnBtn.addEventListener('click', () => { pgnInput.value = SAMPLE_PGN; notify('Sample game loaded — click "Analyze with Stockfish 19"!'); });
+  loadLastMatchBtn.addEventListener('click', () => { if (lastCompletedPGN) { pgnInput.value = lastCompletedPGN; notify('Loaded your last completed match PGN.'); } });
 
   document.getElementById('newReviewBtn').addEventListener('click', () => {
     reviewReport = null;
@@ -1449,12 +1440,12 @@
   document.getElementById('revPrevBtn').addEventListener('click', () => goToReviewPly(reviewPlyIndex - 1, true));
   document.getElementById('revNextBtn').addEventListener('click', () => goToReviewPly(reviewPlyIndex + 1, true));
   document.getElementById('revEndBtn').addEventListener('click', () => goToReviewPly(reviewReport ? reviewReport.plies.length : 0, false));
-  document.getElementById('revFlipBtn').addEventListener('click', () => { flipped = !flipped; renderAll(); });
+  document.getElementById('revFlipBtn').addEventListener('click', () => { flipped = !flipped; triggerBoardFlip3D(); renderAll(); });
 
   /* -------------------- Mode Switching & Controls -------------------- */
   function setMode(nextMode) {
     if (nextMode === 'review' && matchLockedInFocus) {
-      notify('Finish or resign your live match before switching to Review.');
+      notify('Finish or resign your bot match before switching to Review.');
       playSound('illegal');
       return;
     }
@@ -1470,37 +1461,18 @@
     gamePanel.hidden = isReview;
     reviewPanel.hidden = !isReview;
     belowBoardBar.hidden = isReview;
-    timeControlBtn.hidden = isReview;
     gameOverModal.hidden = true;
-    drawOfferBanner.hidden = true;
     selectedSquare = null;
 
     if (isReview) {
-      if (clock.rafId) { cancelAnimationFrame(clock.rafId); clock.rafId = null; }
       focusMode = false;
+      botSpeechBubble.hidden = true;
       evalBarEl.hidden = !reviewReport;
       reviewNavBar.hidden = !reviewReport;
     } else {
       evalBarEl.hidden = true;
       reviewNavBar.hidden = true;
-      if (clock.running && !clock.paused && game.status === 'playing') {
-        clock.lastTick = performance.now();
-        tickClock();
-      }
     }
-    syncFocusUI();
-    renderAll();
-  }
-
-  function startNewGame() {
-    game = E.createGame();
-    selectedSquare = null;
-    pendingPromotion = null;
-    pendingDrawOffer = null;
-    promotionModal.hidden = true;
-    gameOverModal.hidden = true;
-    matchLockedInFocus = false;
-    resetClocks();
     syncFocusUI();
     renderAll();
   }
@@ -1508,19 +1480,20 @@
   document.getElementById('modePlayBtn').addEventListener('click', () => setMode('play'));
   document.getElementById('modeReviewBtn').addEventListener('click', () => setMode('review'));
 
-  document.getElementById('newGameBtn').addEventListener('click', () => {
+  document.getElementById('changeBotBtn').addEventListener('click', () => {
     if (matchLockedInFocus) {
-      notify('Resign or draw the current match before starting a new game.');
+      notify('Resign or finish the current match to pick a different bot.');
       playSound('illegal');
       return;
     }
-    startNewGame();
-    notify('New standard chess game ready.');
+    game = E.createGame();
+    focusMode = false;
+    showSetupSidebar();
   });
 
   document.getElementById('rematchBtn').addEventListener('click', () => {
-    startNewGame();
-    notify('New match ready!');
+    gameOverModal.hidden = true;
+    startBotMatch(false);
   });
 
   copyPgnBtn.addEventListener('click', () => {
@@ -1529,9 +1502,8 @@
     setTimeout(() => { copyPgnBtn.textContent = 'Copy PGN'; }, 1800);
   });
 
-  sidebarCopyPgnBtn.addEventListener('click', () => {
-    copyText(lastCompletedPGN, 'Last match PGN copied!');
-  });
+  sidebarCopyPgnBtn.addEventListener('click', () => copyText(lastCompletedPGN, 'Last match PGN copied!'));
+  setupCopyPgnBtn.addEventListener('click', () => copyText(lastCompletedPGN, 'Last match PGN copied!'));
 
   reviewThisGameBtn.addEventListener('click', () => {
     const pgn = gameOverPgnText.value || lastCompletedPGN;
@@ -1550,34 +1522,38 @@
 
   gameOverExitFocusBtn.addEventListener('click', () => {
     gameOverModal.hidden = true;
-    tryExitFocusMode();
+    matchLockedInFocus = false;
+    focusMode = false;
+    showSetupSidebar();
   });
 
   document.getElementById('reviewBoardBtn').addEventListener('click', () => {
     gameOverModal.hidden = true;
   });
 
+  // Paired Undo: rolls back Bot's reply + Player's last move so the player can NEVER hijack the Bot's turn!
   document.getElementById('undoBtn').addEventListener('click', () => {
-    if (game.status !== 'playing') return;
-    if (!E.undoMove(game)) return;
+    if (!matchStarted || game.status !== 'playing' || botThinking || game.turn !== playerColor) return;
+    const minPlies = playerColor === 'w' ? 2 : 3;
+    if (game.history.length < minPlies) return;
+    E.undoMove(game); // Undo bot reply
+    E.undoMove(game); // Undo player's last move
     selectedSquare = null;
-    gameOverModal.hidden = true;
     playSound('move');
     renderAll();
+    notify('Took back your last move.');
   });
 
   document.getElementById('flipBtn').addEventListener('click', () => {
     flipped = !flipped;
+    triggerBoardFlip3D();
     renderAll();
   });
 
-  document.getElementById('pauseClockBtn').addEventListener('click', togglePauseClock);
-  document.getElementById('drawBtn').addEventListener('click', handleOfferDraw);
+  document.getElementById('drawBtn').addEventListener('click', handleOfferDrawToBot);
   document.getElementById('resignBtn').addEventListener('click', handleResign);
-  boardDrawBtn.addEventListener('click', handleOfferDraw);
+  boardDrawBtn.addEventListener('click', handleOfferDrawToBot);
   boardResignBtn.addEventListener('click', handleResign);
-  acceptDrawBtn.addEventListener('click', handleAcceptDraw);
-  declineDrawBtn.addEventListener('click', handleDeclineDraw);
 
   /* -------------------- Theme & Sound Controls -------------------- */
   document.getElementById('themeBtn').addEventListener('click', e => {
@@ -1608,72 +1584,15 @@
     if (soundEnabled) playSound('move');
   });
 
-  /* -------------------- Time Control Modal -------------------- */
-  function openTimeModal() {
-    whiteMinutesInput.value = timeConfig.unlimited ? 0 : Math.round(timeConfig.wBaseMs / 60000);
-    whiteIncrementInput.value = timeConfig.unlimited ? 0 : Math.round(timeConfig.wIncMs / 1000);
-    blackMinutesInput.value = timeConfig.unlimited ? 0 : Math.round(timeConfig.bBaseMs / 60000);
-    blackIncrementInput.value = timeConfig.unlimited ? 0 : Math.round(timeConfig.bIncMs / 1000);
-    syncTimeCheckbox.checked = whiteMinutesInput.value === blackMinutesInput.value && whiteIncrementInput.value === blackIncrementInput.value;
-    timeModal.hidden = false;
-  }
-
-  timeControlBtn.addEventListener('click', openTimeModal);
-  document.getElementById('closeTimeModalBtn').addEventListener('click', () => { timeModal.hidden = true; });
-  document.getElementById('cancelTimeBtn').addEventListener('click', () => { timeModal.hidden = true; });
-  timeModal.addEventListener('click', e => { if (e.target === timeModal) timeModal.hidden = true; });
-
-  document.querySelectorAll('.preset-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const min = Number(btn.dataset.min);
-      const inc = Number(btn.dataset.inc);
-      document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      whiteMinutesInput.value = min;
-      whiteIncrementInput.value = inc;
-      blackMinutesInput.value = min;
-      blackIncrementInput.value = inc;
-      syncTimeCheckbox.checked = true;
-    });
-  });
-
-  function syncBlackFromWhite() {
-    if (!syncTimeCheckbox.checked) return;
-    blackMinutesInput.value = whiteMinutesInput.value;
-    blackIncrementInput.value = whiteIncrementInput.value;
-  }
-
-  whiteMinutesInput.addEventListener('input', () => { document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active')); syncBlackFromWhite(); });
-  whiteIncrementInput.addEventListener('input', () => { document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active')); syncBlackFromWhite(); });
-  blackMinutesInput.addEventListener('input', () => { document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active')); syncTimeCheckbox.checked = false; });
-  blackIncrementInput.addEventListener('input', () => { document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active')); syncTimeCheckbox.checked = false; });
-  syncTimeCheckbox.addEventListener('change', syncBlackFromWhite);
-
-  document.getElementById('applyTimeBtn').addEventListener('click', () => {
-    const wMin = Math.max(0, Math.min(180, Number(whiteMinutesInput.value) || 0));
-    const wInc = Math.max(0, Math.min(60, Number(whiteIncrementInput.value) || 0));
-    const bMin = Math.max(0, Math.min(180, Number(blackMinutesInput.value) || 0));
-    const bInc = Math.max(0, Math.min(60, Number(blackIncrementInput.value) || 0));
-    const unlimited = wMin === 0 && bMin === 0;
-    timeConfig = {
-      wBaseMs: unlimited ? 600000 : Math.max(10000, wMin * 60 * 1000),
-      wIncMs: wInc * 1000,
-      bBaseMs: unlimited ? 600000 : Math.max(10000, bMin * 60 * 1000),
-      bIncMs: bInc * 1000,
-      unlimited
-    };
-    updateTimeLabel();
-    timeModal.hidden = true;
-    startNewGame();
-    notify(unlimited ? 'Unlimited time selected.' : `Clock set: ${timeControlLabel.textContent}`);
-  });
-
   /* -------------------- Keyboard Shortcuts -------------------- */
   window.addEventListener('keydown', e => {
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
     if (e.key === 'f' || e.key === 'F') {
       flipped = !flipped;
+      triggerBoardFlip3D();
       renderAll();
+    } else if (e.key === '3') {
+      toggle3DView();
     } else if (mode === 'review' && reviewReport) {
       if (e.key === 'ArrowLeft') { e.preventDefault(); goToReviewPly(reviewPlyIndex - 1, true); }
       else if (e.key === 'ArrowRight') { e.preventDefault(); goToReviewPly(reviewPlyIndex + 1, true); }
@@ -1682,12 +1601,8 @@
     } else if (mode === 'play') {
       if (e.key === 'z' || e.key === 'Z') {
         document.getElementById('undoBtn').click();
-      } else if (e.code === 'Space') {
-        e.preventDefault();
-        togglePauseClock();
       } else if (e.key === 'Escape') {
         if (focusMode) tryExitFocusMode();
-        timeModal.hidden = true;
         themePopover.hidden = true;
         if (pendingPromotion) promotionCancelBtn.click();
       }
@@ -1696,7 +1611,12 @@
 
   /* -------------------- Init -------------------- */
   brandIconEl.innerHTML = SVGS.wn;
-  updateTimeLabel();
+  document.getElementById('pickWhiteIcon').innerHTML = SVGS.wk;
+  document.getElementById('pickBlackIcon').innerHTML = SVGS.bk;
+  buildBotGrid();
+  updateBotSpotlight();
   syncFocusUI();
   renderAll();
+  // Pre-warm Stockfish 19 in background so high-ELO bots respond instantaneously
+  BOT.prewarm();
 })();
