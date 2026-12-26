@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ChepieMove — Stockfish 19 Live Screen Assistant</title>
+  <link rel="stylesheet" href="assistant.css" />
+</head>
+<body>
+  <!-- Two-Door Security Wall (shown automatically if accessed directly without a valid 4-day token) -->
+  <div id="gateScreen" class="gate-screen">
+    <div id="gateCard" class="gate-card" role="dialog" aria-modal="true" aria-label="Security Gate">
+      <div class="gate-head">
+        <span class="gate-star" aria-hidden="true">★</span>
+        <div class="gate-steps">
+          <span id="gateStep1" class="gate-step active">Door 1</span>
+          <span>→</span>
+          <span id="gateStep2" class="gate-step">Door 2</span>
+        </div>
+      </div>
+      <h2 id="gateTitle" class="gate-title">Security Door 1 of 2</h2>
+      <p id="gateSub" class="gate-sub">Enter the first passcode to unlock Door 2.</p>
+      <form id="gateForm" class="gate-form" autocomplete="off">
+        <input
+          id="gateInput"
+          class="gate-input"
+          type="password"
+          inputmode="numeric"
+          maxlength="12"
+          placeholder="••••"
+          autocomplete="off"
+          required
+        />
+        <div id="gateErr" class="gate-err"></div>
+        <div class="gate-actions">
+          <a href="../index.html" class="back-link" style="justify-content:center; padding:9px 12px;">Back</a>
+          <button id="gateSubmitBtn" type="submit" class="primary">Continue</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Main Stockfish 19 Live Screen Assistant (hidden until 4-day token is verified) -->
+  <div id="vaultShell" hidden>
+    <header class="topbar">
+      <div class="brand">
+        <a href="../index.html" class="back-link">← ChepieMove</a>
+        <h1>♟ Stockfish 19 Chess Screen Assistant</h1>
+        <span id="engineBadge" class="badge">Loading Stockfish 19…</span>
+      </div>
+      <div class="topbar-right">
+        <span id="tokenBadge" class="badge ok">🔓 Token Active</span>
+        <button id="lockVaultBtn" type="button" class="small danger" title="Revoke 4-day token and lock immediately">🔒 Lock</button>
+        <span id="notifBadge" class="badge">Notifications: Unknown</span>
+        <span id="watchBadge" class="badge">Watcher: Stopped</span>
+        <span id="syncBadge" class="badge">Board Sync: —</span>
+        <span id="turnBadge" class="badge">Turn: White</span>
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">1. Live Screen Capture (Shift-Invariant Vision)</h2>
+          <div class="segmented" role="group" aria-label="Your Side">
+            <button id="sideAutoBtn" class="active" type="button" title="Automatically detect whether you play White or Black">Auto Side</button>
+            <button id="sideWhiteBtn" type="button">White</button>
+            <button id="sideBlackBtn" type="button">Black</button>
+          </div>
+        </div>
+
+        <div class="controls-row">
+          <button id="notifPermBtn" type="button">Enable Notifications</button>
+          <button id="testNotifBtn" type="button" class="small">Test Notification</button>
+          <button id="pipBtn" type="button" class="small">Pop Out Floating Move Box</button>
+          <button id="shareScreenBtn" class="primary" type="button">Share Screen</button>
+          <button id="stopScreenBtn" class="danger" type="button" disabled>Stop Sharing</button>
+          <button id="autoDetectBtn" type="button" disabled>Re-Detect Board</button>
+        </div>
+
+        <div class="preview-wrap">
+          <video id="screenVideo" autoplay playsinline muted class="bg-video"></video>
+          <canvas id="screenCanvas" style="display:none;"></canvas>
+          <div class="preview-placeholder" id="previewPlaceholder">
+            <strong>Click "Share Screen" at ANY position (Opening, Mid-Game, or Endgame)</strong>
+            Select your Chess browser tab (recommended) or Entire Screen. Vision automatically detects the 8×8 board, auto-detects White/Black, scans the live position into Stockfish 19, and keeps watching until you click Stop Sharing.
+          </div>
+        </div>
+
+        <div class="controls-row" style="justify-content: space-between;">
+          <div class="controls-row">
+            <button id="watchToggleBtn" class="success" type="button" disabled>▶ Start Watching</button>
+            <button id="scanNowBtn" type="button" disabled>Force Re-Scan</button>
+            <button id="resetGameBtn" type="button">New Game</button>
+          </div>
+          <div class="nudge-bar">
+            <span class="hint">Fine-tune box:</span>
+            <button class="small" data-nudge="x:-3" type="button">←</button>
+            <button class="small" data-nudge="y:-3" type="button">↑</button>
+            <button class="small" data-nudge="y:3" type="button">↓</button>
+            <button class="small" data-nudge="x:3" type="button">→</button>
+            <button class="small" data-nudge="s:-6" type="button">−</button>
+            <button class="small" data-nudge="s:6" type="button">+</button>
+          </div>
+        </div>
+
+        <div class="hint" id="calibHint">
+          Works automatically from ANY position — opening, mid-game, or endgame. Drag on the preview only if you want to manually adjust the box.
+        </div>
+
+        <div class="controls-row">
+          <input id="fenInput" type="text" placeholder="Live FEN (auto-updated by vision, or paste custom FEN)…" style="flex:1; min-width:220px;" />
+          <button id="loadFenBtn" type="button" class="small">Load FEN</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">2. Stockfish 19 Best Move</h2>
+          <div class="controls-row">
+            <button id="analyzeNowBtn" class="primary small" type="button">Analyze Now</button>
+            <button id="undoMoveBtn" class="small" type="button">Undo Move</button>
+          </div>
+        </div>
+
+        <!-- Pre-defined 1-Click Quick Assistant Options (zero typing!) -->
+        <div class="quick-chat-bar">
+          <div class="quick-chat-label">Quick Assistant Actions (1-Click — No Typing Needed)</div>
+          <div class="quick-chat-pills">
+            <button id="quickResyncBtn" class="quick-pill accent" type="button">🔄 Resync Again</button>
+            <button id="quickBestMoveBtn" class="quick-pill accent" type="button">♟ What's the best move here?</button>
+            <button id="quickUndoSyncBtn" class="quick-pill" type="button">↩ I undid my move</button>
+          </div>
+          <div id="assistantReply" class="assistant-reply">
+            Ready — share your chess tab and I will auto-detect White/Black and guide your moves.
+          </div>
+        </div>
+
+        <div class="best-move-box">
+          <div class="best-move-label" id="bestMoveLabel">STOCKFISH 19 RECOMMENDATION</div>
+          <div class="best-move-main" id="bestMoveMain">Share screen to start…</div>
+          <div class="best-move-meta">
+            <span id="bestMoveDetail">Move: —</span>
+            <span id="bestMoveEval">Eval: —</span>
+            <span id="bestMoveDepth">Depth: —</span>
+            <span id="bestMoveTime">Time: —</span>
+          </div>
+        </div>
+
+        <div class="pv-list" id="pvList">
+          <div class="pv-item">
+            <span class="pv-eval">—</span>
+            <span class="pv-move">Top engine lines will appear here</span>
+          </div>
+        </div>
+
+        <div class="settings-grid">
+          <div class="setting-item">
+            <span>Engine Depth: <strong id="depthVal">15</strong></span>
+            <input id="depthSlider" type="range" min="8" max="20" value="15" />
+          </div>
+          <div class="setting-item">
+            <span>Max Think Time: <strong id="timeVal">900ms</strong></span>
+            <input id="timeSlider" type="range" min="300" max="4000" step="100" value="900" />
+          </div>
+          <div class="setting-item">
+            <label><input id="notifyToggle" type="checkbox" checked /> Desktop Notifications</label>
+            <label><input id="onlyMyTurnToggle" type="checkbox" checked /> Notify only on my turn</label>
+          </div>
+          <div class="setting-item">
+            <label><input id="soundToggle" type="checkbox" checked /> Alert Chime</label>
+            <label><input id="voiceToggle" type="checkbox" /> Speak Move Aloud</label>
+          </div>
+        </div>
+
+        <div class="board-section">
+          <div>
+            <div class="card-title" style="margin-bottom:6px;">Synced Board</div>
+            <div class="chessboard" id="chessboard" title="Auto-synced with live screen (click two squares for manual move)"></div>
+          </div>
+          <div>
+            <div class="card-title" style="margin-bottom:6px;">Watcher View <span id="fpsLabel" class="hint"></span></div>
+            <canvas id="watcherCropCanvas" width="176" height="176" class="watcher-crop"></canvas>
+            <div class="hint" style="margin-top:4px;">Live cropped 8×8 feed</div>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:6px; flex:1; min-width:115px;">
+            <div class="card-title">Moves</div>
+            <div class="moves-box" id="movesBox">No moves yet.</div>
+          </div>
+        </div>
+
+        <div>
+          <div class="card-title" style="margin-bottom:6px;">Live Vision &amp; Engine Log</div>
+          <div class="log-box" id="logBox"></div>
+        </div>
+      </section>
+    </main>
+
+    <canvas id="pipCanvas" width="380" height="130" style="display:none;"></canvas>
+    <video id="pipVideo" autoplay playsinline muted class="bg-video"></video>
+
+    <footer class="footer-note">
+      ChepieMove Private Vault • 100% Browser-Native Shift-Invariant Vision + Stockfish 19 NNUE WASM
+    </footer>
+  </div>
+
+  <script src="auth.js"></script>
+  <script src="chess-core.js"></script>
+  <script src="vision-engine.js"></script>
+  <script src="sf19-worker-client.js"></script>
+  <script src="assistant-app.js"></script>
+</body>
+</html>
